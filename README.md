@@ -52,6 +52,24 @@ npm start              # 手機打開 Expo Go 掃 QR code
 
 > 修改 `.env` 之後要用 `npx expo start --clear` 清除快取，否則 App 裡還是舊的值。
 
+## 更新到最新版本
+
+上面的步驟只有第一次需要做。之後有新的程式碼時，在 `Keepmoney-app` 資料夾裡執行：
+
+```bash
+git pull         # 取得最新程式碼
+npm install      # 安裝新增或更新的套件（沒有變動時不會做事，可以每次都跑）
+npm start        # 啟動開發伺服器
+```
+
+| 指令                     | 什麼時候要執行                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `git clone`              | 只有第一次。之後用 `git pull` 更新                                                  |
+| `cp .env.example .env`   | 只有第一次。`.env` 會一直留著，更新程式碼不會覆蓋它                                 |
+| `npm install`            | `package.json` 或 `package-lock.json` 有變動時；不確定就直接跑                      |
+| `npm start`              | 每次開發都要                                                                        |
+| `npx expo start --clear` | 取代 `npm start`：`.env` 有改、套件升級過（例如升 SDK），或畫面行為怪怪的時候才需要 |
+
 ## 常用指令
 
 | 指令                                              | 用途                                                                               |
