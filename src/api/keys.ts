@@ -13,6 +13,12 @@ export const ledgerKeys = {
   budgets: (ledgerId: string) => ['ledger', ledgerId, 'budgets'] as const,
   transactions: (ledgerId: string, start: string, end: string) =>
     ['ledger', ledgerId, 'transactions', start, end] as const,
+  yearTransactions: (ledgerId: string, year: number) =>
+    ['ledger', ledgerId, 'year-transactions', year] as const,
+  invoiceNumbers: (ledgerId: string) => ['ledger', ledgerId, 'invoice-numbers'] as const,
+  quickTokens: (ledgerId: string) => ['ledger', ledgerId, 'quick-tokens'] as const,
+  needsReview: (ledgerId: string) => ['ledger', ledgerId, 'needs-review'] as const,
+  receipt: (ledgerId: string, path: string) => ['ledger', ledgerId, 'receipt', path] as const,
   transaction: (ledgerId: string, id: string) => ['ledger', ledgerId, 'transaction', id] as const,
 };
 

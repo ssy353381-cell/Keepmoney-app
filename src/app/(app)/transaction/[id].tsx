@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, Platform, StyleSheet, View } from 'react-native';
 
 import { accountTypeInfo, useAccounts, type Account } from '@/api/accounts';
 import { useCategories, type Category } from '@/api/categories';
@@ -10,10 +10,13 @@ import {
   useDeleteTransaction,
   useSaveTransaction,
   useTransaction,
+  type ReceiptChange,
   type Transaction,
   type TransactionType,
 } from '@/api/transactions';
+import { ReceiptPhotoField } from '@/components/receipt-photo-field';
 import { ThemedText } from '@/components/themed-text';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { ChipGroup } from '@/components/ui/chip-group';
@@ -24,14 +27,27 @@ import { ErrorView, LoadingView } from '@/components/ui/status-views';
 import { TextField } from '@/components/ui/text-field';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { todayString } from '@/lib/date';
+import { isValidDateString, todayString } from '@/lib/date';
 import { confirmAction } from '@/lib/dialogs';
 import { toErrorMessage } from '@/lib/errors';
+import { readInvoiceNumber } from '@/lib/invoice-scan';
 import { amountToInput, parseAmount } from '@/lib/money';
 import { closeModal } from '@/lib/navigation';
 
 export default function TransactionScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    date?: string;
+    type?: string;
+    amount?: string;
+    categoryId?: string;
+    note?: string;
+    invoiceNumber?: string;
+    photo?: string;
+  }>();
+  const { id, date } = params;
+  // 從「某一天」進來時，新記錄的預設日期是那一天
+  const defaultDate = date && isValidDateString(date) ? date : todayString();
   const transactionId = id === 'new' ? null : id;
   const existing = useTransaction(transactionId);
   const accounts = useAccounts();
@@ -48,10 +64,12 @@ export default function TransactionScreen() {
       <>
         <Stack.Screen options={{ title: transactionId ? '編輯記錄' : '記一筆' }} />
         <TransactionForm
+          preset={transactionId === null ? readPreset(params, categories.data) : {}}
           key={transactionId ?? 'new'}
           transactionId={transactionId}
           initial={existing.data?.transaction ?? null}
           initialTagIds={existing.data?.tagIds ?? []}
+          defaultDate={defaultDate}
           accounts={accounts.data}
           categories={categories.data}
           tags={tags.data}
@@ -77,19 +95,65 @@ export default function TransactionScreen() {
   return <LoadingView />;
 }
 
+type Preset = {
+  type?: TransactionType;
+  amount?: number;
+  categoryId?: string;
+  note?: string;
+  invoiceNumber?: string;
+  openCamera?: boolean;
+};
+
+/** 讀取從快速記帳帶過來的預設值；不合法的參數一律忽略 */
+function readPreset(
+  params: {
+    type?: string;
+    amount?: string;
+    categoryId?: string;
+    note?: string;
+    invoiceNumber?: string;
+    photo?: string;
+  },
+  categories: Category[],
+): Preset {
+  const type = TRANSACTION_TYPES.find((t) => t.value === params.type)?.value;
+  const amount = params.amount ? parseAmount(params.amount) : null;
+  const category = params.categoryId
+    ? categories.find((c) => c.id === params.categoryId)
+    : undefined;
+  const categoryOk =
+    category !== undefined &&
+    type !== undefined &&
+    type !== 'transfer' &&
+    category.kind === type &&
+    !category.is_archived;
+  return {
+    type,
+    amount: amount ?? undefined,
+    categoryId: categoryOk ? category.id : undefined,
+    note: params.note?.trim() ? params.note.trim().slice(0, 200) : undefined,
+    invoiceNumber: readInvoiceNumber(params.invoiceNumber) ?? undefined,
+    openCamera: params.photo === 'camera',
+  };
+}
+
 type TransactionFormProps = {
+  preset: Preset;
   transactionId: string | null;
   initial: Transaction | null;
   initialTagIds: string[];
+  defaultDate: string;
   accounts: Account[];
   categories: Category[];
   tags: Tag[];
 };
 
 function TransactionForm({
+  preset,
   transactionId,
   initial,
   initialTagIds,
+  defaultDate,
   accounts,
   categories,
   tags,
@@ -100,18 +164,23 @@ function TransactionForm({
     (a) => !a.is_archived || a.id === initial?.account_id || a.id === initial?.to_account_id,
   );
 
-  const [type, setType] = useState<TransactionType>(initial?.type ?? 'expense');
-  const [amountText, setAmountText] = useState(amountToInput(initial?.amount));
-  const [categoryId, setCategoryId] = useState<string | null>(initial?.category_id ?? null);
+  const [type, setType] = useState<TransactionType>(initial?.type ?? preset.type ?? 'expense');
+  const [amountText, setAmountText] = useState(amountToInput(initial?.amount ?? preset.amount));
+  const [categoryId, setCategoryId] = useState<string | null>(
+    initial?.category_id ?? preset.categoryId ?? null,
+  );
   const [accountId, setAccountId] = useState<string | null>(
     initial?.account_id ?? selectableAccounts[0]?.id ?? null,
   );
   const [toAccountId, setToAccountId] = useState<string | null>(initial?.to_account_id ?? null);
-  const [date, setDate] = useState(initial?.occurred_on ?? todayString());
-  const [note, setNote] = useState(initial?.note ?? '');
+  const [date, setDate] = useState(initial?.occurred_on ?? defaultDate);
+  const [note, setNote] = useState(initial?.note ?? preset.note ?? '');
   const [tagIds, setTagIds] = useState<string[]>(initialTagIds);
   const [newTagName, setNewTagName] = useState('');
+  const [receipt, setReceipt] = useState<ReceiptChange>({ kind: 'keep' });
   const [error, setError] = useState<string | null>(null);
+  // 新記錄來自掃描發票時才有；編輯時顯示資料庫裡已有的發票號碼
+  const invoiceNumber = initial ? initial.invoice_number : (preset.invoiceNumber ?? null);
 
   const save = useSaveTransaction();
   const remove = useDeleteTransaction();
@@ -179,7 +248,7 @@ function TransactionForm({
 
     setError(null);
     try {
-      await save.mutateAsync({
+      const result = await save.mutateAsync({
         id: transactionId,
         input: {
           type,
@@ -189,9 +258,18 @@ function TransactionForm({
           to_account_id: type === 'transfer' ? toAccountId : null,
           category_id: type === 'transfer' ? null : categoryId,
           note: note.trim() || null,
+          // 在完整表單儲存就是確認過了
+          needs_review: false,
         },
         tagIds,
+        invoiceNumber: transactionId ? null : invoiceNumber,
+        receipt,
+        oldReceiptPath: initial?.receipt_path ?? null,
       });
+      if (result.photoError) {
+        // 交易已經存好，只有照片失敗：告知後關閉，避免使用者重按儲存而重複記帳
+        notify('記錄已儲存', `記錄已儲存，但照片上傳失敗：${result.photoError}`);
+      }
       closeModal();
     } catch (e) {
       setError(toErrorMessage(e));
@@ -215,6 +293,11 @@ function TransactionForm({
 
   return (
     <FormScreen>
+      {initial?.needs_review && (
+        <Card>
+          <ThemedText type="small">這筆是快速記下的，確認分類、帳戶後按儲存就完成了</ThemedText>
+        </Card>
+      )}
       <SegmentedControl options={TRANSACTION_TYPES} value={type} onChange={changeType} />
 
       <TextField
@@ -272,12 +355,21 @@ function TransactionForm({
 
       <DateField value={date} onChange={setDate} />
 
+      {invoiceNumber && <ThemedText type="small">🧾 電子發票 {invoiceNumber}</ThemedText>}
+
       <TextField
         label="備註（選填）"
         value={note}
         onChangeText={setNote}
         maxLength={200}
         placeholder="例如：午餐、計程車"
+      />
+
+      <ReceiptPhotoField
+        existingPath={initial?.receipt_path ?? null}
+        value={receipt}
+        onChange={setReceipt}
+        autoOpenCamera={!transactionId && preset.openCamera}
       />
 
       <View style={styles.section}>
@@ -323,6 +415,15 @@ function TransactionForm({
       )}
     </FormScreen>
   );
+}
+
+/** 單純的提示對話框（Web 的 Alert 沒有作用，改用 window.alert） */
+function notify(title: string, message: string) {
+  if (Platform.OS === 'web') {
+    window.alert(`${title}\n\n${message}`);
+  } else {
+    Alert.alert(title, message);
+  }
 }
 
 function AccountPicker({

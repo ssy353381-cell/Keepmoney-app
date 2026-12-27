@@ -1,7 +1,9 @@
 import Constants from 'expo-constants';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { useLastBackupDate } from '@/api/backup';
 import { useDeleteMyAccount, useProfile } from '@/api/profile';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -9,7 +11,9 @@ import { Card } from '@/components/ui/card';
 import { TabScreen } from '@/components/ui/screen';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { backupReminder } from '@/lib/backup-reminder';
 import { checkSupabaseConnection, type ConnectionResult } from '@/lib/check-supabase-connection';
+import { todayString } from '@/lib/date';
 import { confirmAction } from '@/lib/dialogs';
 import { toErrorMessage } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
@@ -26,6 +30,8 @@ export default function SettingsScreen() {
   const [checking, setChecking] = useState(false);
   const [connection, setConnection] = useState<ConnectionResult | null>(null);
   const deleteAccount = useDeleteMyAccount();
+  const lastBackup = useLastBackupDate();
+  const reminder = backupReminder(lastBackup.data ?? null, todayString());
 
   async function handleSignOut() {
     if (!(await confirmAction('登出', '確定要登出嗎？', '登出'))) {
@@ -71,6 +77,38 @@ export default function SettingsScreen() {
         <Row label="暱稱" value={profile.data?.display_name ?? '—'} />
         <Row label="Email" value={user.email ?? '—'} />
         <Row label="帳本" value={ledger.name} />
+      </Card>
+
+      <Card>
+        <ThemedText type="smallBold">快速記帳（不開 App）</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          用 iPhone 捷徑和 Siri，說「午餐 120」就能記帳，不必打開 KeepMoney。
+        </ThemedText>
+        <Button
+          title="設定 iPhone 捷徑"
+          variant="secondary"
+          onPress={() => router.push('/quick-setup')}
+        />
+      </Card>
+
+      <Card>
+        <ThemedText type="smallBold">備份與還原</ThemedText>
+        <ThemedText type="small" style={reminder.overdue ? { color: theme.warning } : undefined}>
+          {reminder.text}
+        </ThemedText>
+        <Button title="備份與還原" variant="secondary" onPress={() => router.push('/backup')} />
+      </Card>
+
+      <Card>
+        <ThemedText type="smallBold">手機條碼載具</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          把財政部平台匯出的載具消費明細一次匯入
+        </ThemedText>
+        <Button
+          title="匯入發票明細"
+          variant="secondary"
+          onPress={() => router.push('/carrier-import')}
+        />
       </Card>
 
       <Card>
