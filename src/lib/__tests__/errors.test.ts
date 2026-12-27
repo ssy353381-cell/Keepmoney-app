@@ -27,6 +27,13 @@ describe('toErrorMessage', () => {
 
   it('網路錯誤', () => {
     expect(toErrorMessage(new TypeError('Network request failed'))).toContain('無法連線');
+    // iOS 找不到主機（例如 Supabase 專案暫停時）
+    expect(
+      toErrorMessage({
+        name: 'AuthRetryableFetchError',
+        message: 'fetch failed: A server with the specified hostname could not be found.',
+      }),
+    ).toContain('無法連線');
   });
 
   it('未知錯誤保留原訊息', () => {

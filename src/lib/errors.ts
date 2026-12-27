@@ -26,7 +26,10 @@ const DATABASE_MESSAGES: Record<string, string> = {
 };
 
 function isNetworkError(message: string): boolean {
-  return /network request failed|failed to fetch|load failed|networkerror/i.test(message);
+  // 各平台的寫法不同；iOS 找不到主機時會是「fetch failed: A server with the specified hostname could not be found.」
+  return /network request failed|failed to fetch|fetch failed|load failed|networkerror|could not be found|could not connect|timed out|offline/i.test(
+    message,
+  );
 }
 
 /** 把 Supabase 或網路錯誤轉成可以直接顯示給使用者的中文訊息 */
@@ -39,7 +42,7 @@ export function toErrorMessage(error: unknown): string {
   const text = typeof message === 'string' ? message : '';
 
   if (isNetworkError(text)) {
-    return '無法連線，請檢查網路後再試一次';
+    return '無法連線到伺服器，請檢查網路後再試一次';
   }
 
   if (typeof code === 'string') {
